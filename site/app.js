@@ -734,10 +734,15 @@ const REGLA_TERMICA = { mayorEsMejor: false, holgura: 0.01 };
 // criterio del usuario (bajo 50 m³/s es un problema). No se compara con otros años: noviembre de 2020,
 // un año "normal", fue más seco que 2026 y hacía parecer normal un caudal bajo.
 const UMBRAL_CAUDAL_PAUTE = { alerta: 50, vigilancia: 60 };
+// Media de 7 días, la misma del gráfico (decisión del usuario, 3-dic-2026: a fines de nov-2026 la media
+// de 14 días quedó en 50,8 con el caudal diario bajo 50). Frente a 14 días avisa igual antes de las
+// crisis de 2023 y sep-2024, pero suma 7 días de combinación en mar-2020 y se apaga con lluvias cortas.
+const VENTANA_CUENCA = 7;
 // Combinación de riesgo: cuenca bajo 50 con Mazar a menos de 20 m del límite (bajo 2.135). Con datos de
-// 2020–2026 no se dio nunca en 2020, 2021 ni 2025; sí en dic-2022/ene-2023 (Mazar bajó a 2.119,6), en
-// 2023 y en 2024, y avisó 21 días (2023) y 15 días (sep-2024) antes de que Mazar bajara de 2.118.
-// Una cota más alta (2.140) agrega alarmas en años sin crisis (2020, 2025); una más baja avisa más tarde.
+// 2020–2026 (media de 7 días) no se dio nunca en 2021 ni 2025 y solo 7 días en 2020; sí en dic-2022/ene-2023
+// (Mazar bajó a 2.119,6), en 2023 y en 2024, y avisó 21 días (2023) y 15 días (sep-2024) antes de que
+// Mazar bajara de 2.118. Una cota más alta (2.140) agrega alarmas en años sin crisis; una más baja avisa
+// más tarde.
 const MARGEN_COMBINADO = 20;
 
 const promedio = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -819,13 +824,13 @@ function indicadoresAlerta() {
     }
   }
 
-  // 2 y 4. Caudales: media de 14 días. La cuenca del Paute, contra umbrales fijos; el Coca, frente a
-  // la misma ventana de otros años.
-  const caudal = (col, titulo, umbral = null) => {
+  // 2 y 4. Caudales: la cuenca del Paute (media de 7 días) contra umbrales fijos; el Coca (media de
+  // 14 días) frente a la misma ventana de otros años.
+  const caudal = (col, titulo, umbral = null, ventana = 14) => {
     const f = ultimaCon(col);
     if (!f) return null;
-    const v = mediaVentana(porFecha, f, 14, col);
-    const refs = refsDe(f, (d) => mediaVentana(porFecha, d, 14, col));
+    const v = mediaVentana(porFecha, f, ventana, col);
+    const refs = refsDe(f, (d) => mediaVentana(porFecha, d, ventana, col));
     // Si hay un solo año normal de referencia se nombra ese año, no "años normales".
     const normales = refs.filter((r) => !ANIOS_CRISIS.includes(r.anio) && r.valor != null);
     const etiquetaNormal = normales.length === 1 ? normales[0].anio : "años normales";
@@ -837,16 +842,16 @@ function indicadoresAlerta() {
       detalle: [umbral ? `Alerta bajo ${fmt(umbral.alerta)}, vigilancia bajo ${fmt(umbral.vigilancia)}` : "",
         de(refs, "2024") != null ? `2024: ${fmt(de(refs, "2024"))}` : "",
         normales.length ? `${etiquetaNormal}: ${fmt(normalesDe(refs))}` : ""].filter(Boolean).join(" · ") +
-        ` (media de 14 días)${recientes != null ? ` · últimos 3 días: ${fmt(recientes)}` : ""}`,
+        ` (media de ${ventana} días)${recientes != null ? ` · últimos 3 días: ${fmt(recientes)}` : ""}`,
     };
   };
-  out.caudal = caudal("paute_caudal_m3s", "Caudal de la cuenca del Paute", UMBRAL_CAUDAL_PAUTE);
+  out.caudal = caudal("paute_caudal_m3s", "Caudal de la cuenca del Paute", UMBRAL_CAUDAL_PAUTE, VENTANA_CUENCA);
   if (out.caudal) {
-    // Días seguidos con la media de 14 días bajo un umbral, hacia atrás desde la última fecha.
+    // Días seguidos con la media de la cuenca bajo un umbral, hacia atrás desde la última fecha.
     const seguidos = (umbral) => {
       let n = 0;
       for (let d = out.caudal.fecha; ; d = sumarDias(d, -1)) {
-        const v = mediaVentana(porFecha, d, 14, "paute_caudal_m3s");
+        const v = mediaVentana(porFecha, d, VENTANA_CUENCA, "paute_caudal_m3s");
         if (v == null || v >= umbral) return n;
         n++;
       }
