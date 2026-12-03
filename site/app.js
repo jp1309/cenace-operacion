@@ -222,14 +222,31 @@ function huecosEnRango(desde, hasta) {
   return estado.huecos.filter((h) => h.desde <= hasta && h.hasta >= desde);
 }
 
+// Tramos de días seguidos sin publicar de un salto. Si el acumulado anual de CENACE vino incompleto,
+// una fila junta dos saltos (p. ej. 19 y 21 de noviembre) y el día publicado en medio no cuenta.
+function tramosDelHueco(h) {
+  const publicados = new Set(estado.resumen.map((f) => f.fecha));
+  const tramos = [];
+  for (let d = h.desde; d <= h.hasta; d = sumarDias(d, 1)) {
+    if (publicados.has(d)) continue;
+    const t = tramos[tramos.length - 1];
+    if (t && sumarDias(t.hasta, 1) === d) { t.hasta = d; t.dias++; } else tramos.push({ desde: d, hasta: d, dias: 1 });
+  }
+  return tramos;
+}
+const periodoHueco = (h) => tramosDelHueco(h)
+  .map((t) => (t.desde === t.hasta ? `el ${fechaLarga(t.desde)}` : `del ${fechaLarga(t.desde)} al ${fechaLarga(t.hasta)}`))
+  .join(" y ");
+
 function bandasHuecos(huecos, pxPorDia) {
+  const tramos = huecos.flatMap(tramosDelHueco);
   return {
-    shapes: huecos.map((h) => ({
-      type: "rect", xref: "x", yref: "paper", x0: `${sumarDias(h.desde, -1)} 12:00`, x1: `${h.hasta} 12:00`, y0: 0, y1: 1,
+    shapes: tramos.map((t) => ({
+      type: "rect", xref: "x", yref: "paper", x0: `${sumarDias(t.desde, -1)} 12:00`, x1: `${t.hasta} 12:00`, y0: 0, y1: 1,
       fillcolor: css("--otras"), opacity: 0.25, line: { width: 0 }, layer: "below",
     })),
-    annotations: huecos.filter((h) => pxPorDia * +h.dias >= 60).map((h) => ({
-      xref: "x", yref: "paper", x: `${h.desde} 12:00`, xanchor: +h.dias > 1 ? "center" : "auto", y: 1, yanchor: "top", showarrow: false,
+    annotations: tramos.filter((t) => pxPorDia * t.dias >= 60).map((t) => ({
+      xref: "x", yref: "paper", x: `${t.desde} 12:00`, xanchor: t.dias > 1 ? "center" : "auto", y: 1, yanchor: "top", showarrow: false,
       text: "sin publicar", font: { color: css("--tinta-2"), size: 11 },
     })),
   };
@@ -246,8 +263,10 @@ function avisoDiario(huecos) {
     partes.push(`CENACE no ha publicado días más recientes: su último día es el ${fechaLarga(ultimo)}, hace ${dias(rezagoDias(ultimo))}. El robot revisa su página cada 2 horas y agregará los días en cuanto aparezcan.`);
   }
   for (const h of huecos.slice(-3)) {
-    const periodo = h.desde === h.hasta ? `el ${fechaLarga(h.desde)}` : `del ${fechaLarga(h.desde)} al ${fechaLarga(h.hasta)}`;
-    partes.push(`CENACE no publicó el detalle ${periodo}. Según su acumulado anual, ${+h.dias === 1 ? "ese día sumó" : `esos ${h.dias} días sumaron`} ` +
+    const separados = tramosDelHueco(h).length > 1;
+    const cuanto = separados ? `Su acumulado anual vino incompleto y no permite separarlos: entre los ${h.dias} días sumaron`
+      : `Según su acumulado anual, ${+h.dias === 1 ? "ese día sumó" : `esos ${h.dias} días sumaron`}`;
+    partes.push(`CENACE no publicó el detalle ${periodoHueco(h)}. ${cuanto} ` +
       `${fmt(num(h.produccion_total_mwh))} MWh: hidráulica ${fmt(num(h.hidraulica_mwh))}, térmica ${fmt(num(h.termica_mwh))}, no convencional ${fmt(num(h.no_convencional_mwh))} e importación ${fmt(num(h.importacion_mwh))}.`);
     const conCaptura = diasPreliminares().filter((f) => f >= h.desde && f <= h.hasta);
     if (conCaptura.length) {
@@ -442,7 +461,7 @@ function renderDia() {
     const h = estado.huecos.find((x) => x.desde <= fecha && x.hasta >= fecha);
     aviso.textContent = `Dato preliminar: CENACE no publicó este día en su pestaña diaria. Es la última captura de su tiempo real, hasta las ${r.hasta_hora}: el día está incompleto y no se suma a la serie diaria.` +
       (!h ? "" : +h.dias === 1 ? ` Según su acumulado anual, el día completo sumó ${fmt(num(h.produccion_total_mwh))} MWh.`
-        : ` Según su acumulado anual, del ${fechaLarga(h.desde)} al ${fechaLarga(h.hasta)} se sumaron ${fmt(num(h.produccion_total_mwh))} MWh en total.`);
+        : ` Según su acumulado anual, ${periodoHueco(h)} se sumaron ${fmt(num(h.produccion_total_mwh))} MWh en total.`);
   }
   document.getElementById("tiles-dia").replaceChildren(
     tile(preliminar ? `Producción hasta las ${r.hasta_hora}` : "Producción total", fmt(total), "MWh", fechaLarga(fecha)),

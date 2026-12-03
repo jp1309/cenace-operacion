@@ -97,6 +97,14 @@ COLUMNAS_MENSUAL_OPERATIVO = [
 ]
 COLUMNAS_HUECOS = ["desde", "hasta", "dias", *[f"{k}_mwh" for k in COMPONENTES_PRODUCCION], "metodo"]
 METODO_ACUMULADO = "diferencia del acumulado anual"
+METODO_NO_SEGUIDOS = "diferencia del acumulado anual (días no seguidos)"
+# Los días sin publicar deben sumar algo parecido a los días publicados que los rodean (en oct-nov
+# 2026 quedaron entre 0,93 y 1,04 veces; un día va de 88 a 109 mil MWh). Fuera de ±25 %, el acumulado
+# anual de alguna página venía incompleto (el del 20-nov-2026 no incluía el 19) y se busca otra
+# página, hasta HUECO_ANCLAS_EXTRA más adelante o atrás. Con ±25 % se nota un día de más o de menos
+# en saltos de hasta 3 días.
+HUECO_TOLERANCIA = 0.25
+HUECO_ANCLAS_EXTRA = 3
 
 
 class ErrorFormato(Exception):
@@ -465,46 +473,94 @@ def _pagina_guardada(fecha: str, datos: Path) -> str | None:
 def actualizar_huecos(datos: Path = DATOS) -> bool:
     """Reconstruye lo que CENACE no publicó cuando su pestaña diaria salta fechas.
 
-    Los días que se saltó sí están en su acumulado anual: la diferencia entre dos capturas, menos el
-    último día, es la suma de los días faltantes (no se pueden separar entre sí ni por central). Si
-    el salto cruza de mes, la misma cuenta permite cerrar el mes anterior.
+    Los días que se saltó sí están en su acumulado anual: la diferencia entre dos capturas, menos los
+    días publicados entre ellas, es la suma de los días faltantes (no se pueden separar entre sí ni
+    por central). Si la suma no es creíble, el acumulado de una de las páginas venía incompleto y se
+    toma una página más adelante (o más atrás), juntando dos saltos en una sola fila. Si el salto
+    cruza de mes, la misma cuenta permite cerrar el mes anterior.
     """
     _, resumen = _leer_csv(datos / "diario_resumen.csv")
     por_fecha = {r["fecha"]: r for r in resumen}
     fechas = sorted(por_fecha)
     columnas_mes, meses = _leer_csv(datos / "mensual_operativo.csv")
     limpio = lambda v: _fmt(0.0 if abs(v) < 0.005 else float(v))  # noqa: E731
-    huecos = []
-    for previa, actual in zip(fechas, fechas[1:]):
-        p, d = dt.date.fromisoformat(previa), dt.date.fromisoformat(actual)
-        faltan = (d - p).days - 1
-        if faltan < 1:
-            continue
-        html_p, html_d = _pagina_guardada(previa, datos), _pagina_guardada(actual, datos)
-        try:
-            if html_p is None or html_d is None:
-                raise ErrorFormato("falta la copia de la página de uno de los días")
-            if p.year != d.year:
-                raise ErrorFormato("el salto cruza de año y el acumulado anual se reinicia")
-            acum_p, acum_d = _acumulado_anual(html_p), _acumulado_anual(html_d)
-            if acum_p["fecha"] != p or acum_d["fecha"] != d:
-                raise ErrorFormato("el acumulado anual no llega a la misma fecha que la pestaña diaria")
-        except ErrorFormato as e:
-            print(f"::warning::No se pudieron calcular los días entre {previa} y {actual}: {e}")
-            continue
+    total = lambda f: float(por_fecha[f].get("produccion_total_mwh") or 0)  # noqa: E731
+    acumulados = {}
+
+    def acumulado(fecha: str) -> dict:
+        if fecha not in acumulados:
+            html = _pagina_guardada(fecha, datos)
+            if html is None:
+                raise ErrorFormato(f"falta la copia de la página del {fecha}")
+            acum = _acumulado_anual(html)
+            if acum["fecha"] != dt.date.fromisoformat(fecha):
+                raise ErrorFormato(f"el acumulado anual del {fecha} no llega a la misma fecha que la pestaña diaria")
+            acumulados[fecha] = (acum, html)
+        return acumulados[fecha]
+
+    def calcular(a: int, b: int) -> tuple[list[str], dict, dict]:
+        """Días sin publicar entre fechas[a] y fechas[b], y su suma según el acumulado anual."""
+        p, d = dt.date.fromisoformat(fechas[a]), dt.date.fromisoformat(fechas[b])
+        if p.year != d.year:
+            raise ErrorFormato("el salto cruza de año y el acumulado anual se reinicia")
+        faltan = [x.isoformat() for x in (p + dt.timedelta(days=n) for n in range(1, (d - p).days))
+                  if x.isoformat() not in por_fecha]
+        acum_p, acum_d = acumulado(fechas[a])[0], acumulado(fechas[b])[0]
         diferencia = {k: acum_d[k] - acum_p[k] for k in COMPONENTES_PRODUCCION}
+        publicados = fechas[a + 1:b + 1]
+        suma = {k: diferencia[k] - sum(float(por_fecha[f].get(f"{k}_mwh") or 0) for f in publicados)
+                for k in COMPONENTES_PRODUCCION}
+        return faltan, diferencia, suma
+
+    def creible(a: int, b: int, faltan: list[str], suma: dict) -> bool:
+        tipico = len(faltan) * (total(fechas[a]) + total(fechas[b])) / 2
+        return (1 - HUECO_TOLERANCIA) * tipico <= suma["produccion_total"] <= (1 + HUECO_TOLERANCIA) * tipico
+
+    huecos = []
+    libre, i = 0, 0  # libre: primera página que ningún salto anterior usó por dentro
+    while i < len(fechas) - 1:
+        if (dt.date.fromisoformat(fechas[i + 1]) - dt.date.fromisoformat(fechas[i])).days == 1:
+            i += 1
+            continue
+        # Primero el salto tal cual; si no es creíble, se corre una página adelante y luego atrás.
+        candidatos = [(i - atras, i + 1 + extra - atras) for extra in range(HUECO_ANCLAS_EXTRA + 1)
+                      for atras in range(extra + 1)]
+        elegido, motivo = None, None
+        for a, b in candidatos:
+            if a < libre or b >= len(fechas):
+                continue
+            try:
+                faltan, diferencia, suma = calcular(a, b)
+            except ErrorFormato as e:
+                motivo = motivo or str(e)
+                continue
+            if creible(a, b, faltan, suma):
+                elegido = (a, b, faltan, diferencia, suma)
+                break
+            motivo = motivo or (f"la suma da {suma['produccion_total']:,.0f} MWh para {len(faltan)} día(s); "
+                                "el acumulado anual de alguna página venía incompleto")
+        if elegido is None:
+            print(f"::warning::No se pudieron calcular los días entre {fechas[i]} y {fechas[i + 1]}: {motivo}")
+            i += 1
+            continue
+        a, b, faltan, diferencia, suma = elegido
+        seguidos = len(faltan) == (dt.date.fromisoformat(faltan[-1]) - dt.date.fromisoformat(faltan[0])).days + 1
+        if not seguidos or (a, b) != (i, i + 1):
+            print(f"Días sin publicar {', '.join(faltan)}: calculados entre las páginas del {fechas[a]} y del {fechas[b]}.")
         huecos.append({
-            "desde": (p + dt.timedelta(days=1)).isoformat(), "hasta": (d - dt.timedelta(days=1)).isoformat(), "dias": faltan,
-            **{f"{k}_mwh": limpio(diferencia[k] - float(por_fecha[actual].get(f"{k}_mwh") or 0)) for k in COMPONENTES_PRODUCCION},
-            "metodo": METODO_ACUMULADO,
+            "desde": faltan[0], "hasta": faltan[-1], "dias": len(faltan),
+            **{f"{k}_mwh": limpio(suma[k]) for k in COMPONENTES_PRODUCCION},
+            "metodo": METODO_ACUMULADO if seguidos else METODO_NO_SEGUIDOS,
         })
+        libre, i = b, b
         # Salto al mes siguiente: lo que no es del mes nuevo completa el mes anterior.
+        p, d = dt.date.fromisoformat(fechas[a]), dt.date.fromisoformat(fechas[b])
         if d.month != p.month + 1:
             continue
         fila = next((m for m in meses if (int(m["anio"]), int(m["mes"])) == (p.year, p.month)), None)
         if fila is None or (fila.get("completo") == "si" and fila.get("origen") != METODO_ACUMULADO):
             continue
-        mes_p, mes_d = extraer_mensual(html_p), extraer_mensual(html_d)
+        mes_p, mes_d = extraer_mensual(acumulado(fechas[a])[1]), extraer_mensual(acumulado(fechas[b])[1])
         for k in COMPONENTES_PRODUCCION:
             fila[f"{k}_mwh"] = limpio(float(mes_p[f"{k}_mwh"]) + diferencia[k] - float(mes_d[f"{k}_mwh"]))
         fila.update(hasta_dia=str(calendar.monthrange(p.year, p.month)[1]), completo="si", origen=METODO_ACUMULADO)

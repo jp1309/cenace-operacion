@@ -3,12 +3,15 @@
 Ejecutar desde la raíz del repo:  python -m unittest discover -s tests
 """
 
+import contextlib
 import datetime as dt
 import gzip
+import io
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "robot"))
@@ -139,6 +142,55 @@ class TestHuecos(unittest.TestCase):
             self.assertAlmostEqual(float(octubre["importacion_mwh"]),
                                    float(acumulado_29["importacion_mwh"]) + float(huecos[0]["importacion_mwh"]), delta=0.5)
             self.assertEqual((noviembre["mes"], noviembre["hasta_dia"], noviembre["completo"]), ("11", "1", "no"))
+
+    def test_acumulado_incompleto_junta_dos_saltos(self):
+        # Caso real: el acumulado anual de la página del 20-nov-2026 no incluía el 19, así que
+        # 18→20 daba 0 MWh para el 19 y 20→22 cargaba el 19 y el 21 juntos en el 21.
+        with tempfile.TemporaryDirectory() as tmp:
+            datos = Path(tmp)
+            self.preparar(datos, "2026-11-18", "2026-11-20", "2026-11-22")
+            self.assertTrue(cenace.actualizar_huecos(datos=datos))
+            _, huecos = cenace._leer_csv(datos / "diario_huecos.csv")
+            self.assertEqual([(h["desde"], h["hasta"], h["dias"], h["metodo"]) for h in huecos],
+                             [("2026-11-19", "2026-11-21", "2", cenace.METODO_NO_SEGUIDOS)])
+            acum = {f: cenace._acumulado_anual(self.pagina(f)) for f in ("2026-11-18", "2026-11-22")}
+            publicados = [cenace.extraer_diario(self.pagina(f))["resumen"] for f in ("2026-11-20", "2026-11-22")]
+            for k in cenace.COMPONENTES_PRODUCCION:
+                esperado = acum["2026-11-22"][k] - acum["2026-11-18"][k] - sum(float(d[f"{k}_mwh"]) for d in publicados)
+                self.assertAlmostEqual(float(huecos[0][f"{k}_mwh"]), esperado, delta=0.5)
+            self.assertAlmostEqual(float(huecos[0]["produccion_total_mwh"]), 202426.49, delta=0.5)
+
+    def test_salto_no_creible_espera_la_pagina_siguiente(self):
+        # Con solo el 18 y el 20, el 19 daría 0 MWh: no se escribe hasta tener otra página.
+        with tempfile.TemporaryDirectory() as tmp:
+            datos = Path(tmp)
+            self.preparar(datos, "2026-11-18", "2026-11-20")
+            with contextlib.redirect_stdout(io.StringIO()) as salida:
+                cenace.actualizar_huecos(datos=datos)
+            self.assertIn("::warning::", salida.getvalue())
+            _, huecos = cenace._leer_csv(datos / "diario_huecos.csv")
+            self.assertEqual(huecos, [])
+
+    def test_pagina_inicial_incompleta_busca_atras(self):
+        # Si el acumulado de la página anterior al salto viene incompleto, se usa una página más atrás.
+        original = cenace._acumulado_anual
+        dia_26 = cenace.extraer_diario(self.pagina("2026-10-26"))["resumen"]
+
+        def sin_el_26(html):
+            acum = original(html)
+            if acum["fecha"] == dt.date(2026, 10, 27):
+                acum = {**acum, **{k: acum[k] - float(dia_26[f"{k}_mwh"]) for k in cenace.COMPONENTES_PRODUCCION}}
+            return acum
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cenace, "_acumulado_anual", sin_el_26):
+            datos = Path(tmp)
+            self.preparar(datos, "2026-10-26", "2026-10-27", "2026-10-29")
+            cenace.actualizar_huecos(datos=datos)
+            _, huecos = cenace._leer_csv(datos / "diario_huecos.csv")
+            self.assertEqual([(h["desde"], h["hasta"], h["dias"], h["metodo"]) for h in huecos],
+                             [("2026-10-28", "2026-10-28", "1", cenace.METODO_ACUMULADO)])
+            dia_28 = cenace.extraer_diario(self.pagina("2026-10-28"))["resumen"]
+            self.assertAlmostEqual(float(huecos[0]["produccion_total_mwh"]), float(dia_28["produccion_total_mwh"]), delta=0.5)
 
     def test_sin_saltos_no_hay_huecos(self):
         with tempfile.TemporaryDirectory() as tmp:
