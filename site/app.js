@@ -54,9 +54,16 @@ function parseCSV(texto) {
 }
 
 const num = (v) => (v === "" || v == null ? null : Number(v));
+// Un valor que se redondea a cero se muestra sin signo ("0,00", no "-0,00").
 const fmt = (v, dec = 0) => (v == null || Number.isNaN(v) ? "—" :
-  new Intl.NumberFormat("es-EC", { minimumFractionDigits: dec, maximumFractionDigits: dec }).format(v));
+  new Intl.NumberFormat("es-EC", { minimumFractionDigits: dec, maximumFractionDigits: dec })
+    .format(Math.abs(v) < 0.5 * 10 ** -dec ? 0 : v));
 const pct = (a, b) => (b ? fmt((100 * a) / b, 1) + " %" : "—");
+// El dashboard muestra toda la energía en GWh (los CSV siguen en MWh, la unidad de CENACE) y la potencia en MW.
+// Un decimal; dos si el valor es menor que 10 GWh, para que no se pierdan Mazar, la importación o las renovables.
+const aGWh = (mwh) => (mwh == null ? null : mwh / 1000);
+const fmtGWh = (mwh) => { const g = aGWh(mwh); return fmt(g, Math.abs(g) < 10 ? 2 : 1); };
+const fmtGWhTabla = (mwh) => fmt(aGWh(mwh), 2);
 const dias = (n) => `${n} ${n === 1 ? "día" : "días"}`;
 const aFecha = (iso) => new Date(iso + "T00:00:00Z");
 const isoDe = (d) => d.toISOString().slice(0, 10);
@@ -170,7 +177,7 @@ function filasEnRango() {
 }
 
 // Series del nivel elegido: todas las fuentes, las centrales de una fuente o una central.
-// Cada serie es { nombre, color, valores: Map(fecha -> MWh), destino: nivel al que baja al hacer clic }.
+// Cada serie es { nombre, color, valores: Map(fecha -> MWh; se dibujan en GWh), destino: nivel al que baja al hacer clic }.
 function seriesDiarias(filas) {
   const { fuente, central } = estado.drill;
   const delResumen = (clave) => new Map(filas.map((f) => [f.fecha, num(f[`${clave}_mwh`])]));
@@ -267,7 +274,7 @@ function avisoDiario(huecos) {
     const cuanto = separados ? `Su acumulado anual vino incompleto y no permite separarlos: entre los ${h.dias} días sumaron`
       : `Según su acumulado anual, ${+h.dias === 1 ? "ese día sumó" : `esos ${h.dias} días sumaron`}`;
     partes.push(`CENACE no publicó el detalle ${periodoHueco(h)}. ${cuanto} ` +
-      `${fmt(num(h.produccion_total_mwh))} MWh: hidráulica ${fmt(num(h.hidraulica_mwh))}, térmica ${fmt(num(h.termica_mwh))}, no convencional ${fmt(num(h.no_convencional_mwh))} e importación ${fmt(num(h.importacion_mwh))}.`);
+      `${fmtGWh(num(h.produccion_total_mwh))} GWh: hidráulica ${fmtGWh(num(h.hidraulica_mwh))}, térmica ${fmtGWh(num(h.termica_mwh))}, no convencional ${fmtGWh(num(h.no_convencional_mwh))} e importación ${fmtGWh(num(h.importacion_mwh))}.`);
     const conCaptura = diasPreliminares().filter((f) => f >= h.desde && f <= h.hasta);
     if (conCaptura.length) {
       partes.push(`En "Consulta por día" hay una captura preliminar de ${conCaptura.map(fechaLarga).join(" y del ")}.`);
@@ -333,12 +340,12 @@ function renderDiario() {
     const pico = filas.reduce((m, f) => (num(f.demanda_max_mw) > (m ? num(m.demanda_max_mw) : -1) ? f : m), null);
     const neto = suma("importacion_mwh") - suma("exportacion_mwh");
     tiles = [
-      tile("Producción total", fmt(total / 1000, 1), "GWh", textoDias),
-      tile("Hidráulica", pct(suma("hidraulica_mwh"), total), "", `${fmt(suma("hidraulica_mwh") / 1000, 1)} GWh`),
-      tile("Térmica", pct(suma("termica_mwh"), total), "", `${fmt(suma("termica_mwh") / 1000, 1)} GWh`),
+      tile("Producción total", fmtGWh(total), "GWh", textoDias),
+      tile("Hidráulica", pct(suma("hidraulica_mwh"), total), "", `${fmtGWh(suma("hidraulica_mwh"))} GWh`),
+      tile("Térmica", pct(suma("termica_mwh"), total), "", `${fmtGWh(suma("termica_mwh"))} GWh`),
       tile("Demanda máxima", pico ? fmt(num(pico.demanda_max_mw)) : "—", "MW",
         pico ? `${fechaLarga(pico.fecha)}, ${pico.hora_demanda_max}` : ""),
-      tile("Intercambio neto", fmt(neto), "MWh", neto >= 0 ? "importación neta" : "exportación neta"),
+      tile("Intercambio neto", fmtGWh(neto), "GWh", neto >= 0 ? "importación neta" : "exportación neta"),
     ];
   } else {
     // Energía del nivel por día y totales para comparar con el nivel superior.
@@ -349,11 +356,11 @@ function renderDiario() {
     const promedio = filas.length ? energia / filas.length : 0;
     const totalFuente = suma(`${fuente}_mwh`);
     tiles = [
-      tile(central ? `Producción ${central}` : nombreFuente, fmt(energia / 1000, 1), "GWh", textoDias),
-      tile("Promedio diario", fmt(promedio), "MWh", `≈ ${fmt(promedio / 24)} MW en promedio`),
+      tile(central ? `Producción ${central}` : nombreFuente, fmtGWh(energia), "GWh", textoDias),
+      tile("Promedio diario", fmtGWh(promedio), "GWh", `≈ ${fmt(promedio / 24)} MW en promedio`),
       central
-        ? tile(`Participación en ${nombreFuente.toLowerCase()}`, pct(energia, totalFuente), "", `de ${fmt(totalFuente / 1000, 1)} GWh`)
-        : tile("Participación en la producción", pct(energia, total), "", `de ${fmt(total / 1000, 1)} GWh`),
+        ? tile(`Participación en ${nombreFuente.toLowerCase()}`, pct(energia, totalFuente), "", `de ${fmtGWh(totalFuente)} GWh`)
+        : tile("Participación en la producción", pct(energia, total), "", `de ${fmtGWh(total)} GWh`),
     ];
     if (!central && series.length > 1) {
       const principal = series.map((s) => ({ s, mwh: [...s.valores.values()].reduce((a, b) => a + b, 0) }))
@@ -361,9 +368,9 @@ function renderDiario() {
       tiles.push(tile("Mayor aporte", principal.s.nombre, "", `${pct(principal.mwh, energia)} de ${nombreFuente.toLowerCase()}`));
     }
     const que = fuente === "importacion" ? "importación" : "producción";
-    tiles.push(tile(`Día de mayor ${que}`, max ? fmt(max.mwh) : "—", "MWh", max ? fechaLarga(max.fecha) : ""));
+    tiles.push(tile(`Día de mayor ${que}`, max ? fmtGWh(max.mwh) : "—", "GWh", max ? fechaLarga(max.fecha) : ""));
     if (central || series.length === 1) {
-      tiles.push(tile(`Día de menor ${que}`, min ? fmt(min.mwh) : "—", "MWh", min ? fechaLarga(min.fecha) : ""));
+      tiles.push(tile(`Día de menor ${que}`, min ? fmtGWh(min.mwh) : "—", "GWh", min ? fechaLarga(min.fecha) : ""));
     }
   }
   document.getElementById("tiles-diario").replaceChildren(...tiles);
@@ -386,20 +393,22 @@ function renderDiario() {
   const nodo = document.getElementById("g-produccion");
   const pxPorDia = (nodo.clientWidth - 70) / Math.max(completa.length, 1);
   const separador = pxPorDia >= 8 ? 1.5 : 0;
-  const trazas = series.map((s) => ({
-    type: "bar", name: s.nombre, x,
-    y: completa.map((f) => (f._vacio ? null : s.valores.get(f.fecha) ?? null)),
-    marker: { color: css(s.color), line: { color: css("--superficie"), width: separador } },
-    hovertemplate: `${s.nombre}: %{y:,.0f} MWh<extra></extra>`,
-  }));
+  const trazas = series.map((s) => {
+    const mwh = completa.map((f) => (f._vacio ? null : s.valores.get(f.fecha) ?? null));
+    return {
+      type: "bar", name: s.nombre, x, y: mwh.map(aGWh), customdata: mwh.map(fmtGWh),
+      marker: { color: css(s.color), line: { color: css("--superficie"), width: separador } },
+      hovertemplate: `${s.nombre}: %{customdata} GWh<extra></extra>`,
+    };
+  });
   dibujar("g-produccion", trazas, layoutBase({
     barmode: "stack", showlegend: series.length > 1, xaxis: { ...layoutBase().xaxis, ...ejeDias(completa.length) },
     ...bandasHuecos(huecos, pxPorDia),
   }), {
     columnas: [
       { clave: "fecha", titulo: "Fecha" },
-      ...series.map((s, i) => ({ clave: `s${i}`, titulo: `${s.nombre} (MWh)`, fmt: (v) => fmt(v) })),
-      ...(series.length > 1 ? [{ clave: "total", titulo: "Total (MWh)", fmt: (v) => fmt(v) }] : []),
+      ...series.map((s, i) => ({ clave: `s${i}`, titulo: `${s.nombre} (GWh)`, fmt: fmtGWhTabla })),
+      ...(series.length > 1 ? [{ clave: "total", titulo: "Total (GWh)", fmt: fmtGWhTabla }] : []),
     ],
     filas: [...filas].reverse().map((f) => {
       const fila = { fecha: f.fecha };
@@ -460,17 +469,17 @@ function renderDia() {
   if (preliminar) {
     const h = estado.huecos.find((x) => x.desde <= fecha && x.hasta >= fecha);
     aviso.textContent = `Dato preliminar: CENACE no publicó este día en su pestaña diaria. Es la última captura de su tiempo real, hasta las ${r.hasta_hora}: el día está incompleto y no se suma a la serie diaria.` +
-      (!h ? "" : +h.dias === 1 ? ` Según su acumulado anual, el día completo sumó ${fmt(num(h.produccion_total_mwh))} MWh.`
-        : ` Según su acumulado anual, ${periodoHueco(h)} se sumaron ${fmt(num(h.produccion_total_mwh))} MWh en total.`);
+      (!h ? "" : +h.dias === 1 ? ` Según su acumulado anual, el día completo sumó ${fmtGWh(num(h.produccion_total_mwh))} GWh.`
+        : ` Según su acumulado anual, ${periodoHueco(h)} se sumaron ${fmtGWh(num(h.produccion_total_mwh))} GWh en total.`);
   }
   document.getElementById("tiles-dia").replaceChildren(
-    tile(preliminar ? `Producción hasta las ${r.hasta_hora}` : "Producción total", fmt(total), "MWh", fechaLarga(fecha)),
-    tile("Hidráulica", pct(num(r.hidraulica_mwh), total), "", `${fmt(num(r.hidraulica_mwh))} MWh`),
-    tile("Térmica", pct(num(r.termica_mwh), total), "", `${fmt(num(r.termica_mwh))} MWh`),
+    tile(preliminar ? `Producción hasta las ${r.hasta_hora}` : "Producción total", fmtGWh(total), "GWh", fechaLarga(fecha)),
+    tile("Hidráulica", pct(num(r.hidraulica_mwh), total), "", `${fmtGWh(num(r.hidraulica_mwh))} GWh`),
+    tile("Térmica", pct(num(r.termica_mwh), total), "", `${fmtGWh(num(r.termica_mwh))} GWh`),
     tile("Demanda máxima", fmt(num(r.demanda_max_mw)), "MW", r.hora_demanda_max ? `a las ${r.hora_demanda_max}` : ""),
     tile("Demanda mínima", fmt(num(r.demanda_min_mw)), "MW", r.hora_demanda_min ? `a las ${r.hora_demanda_min}` : ""),
-    tile("Intercambio neto", fmt(num(r.importacion_mwh) - num(r.exportacion_mwh)), "MWh",
-      `import. ${fmt(num(r.importacion_mwh))} · export. ${fmt(num(r.exportacion_mwh))}`),
+    tile("Intercambio neto", fmtGWh(num(r.importacion_mwh) - num(r.exportacion_mwh)), "GWh",
+      `import. ${fmtGWh(num(r.importacion_mwh))} · export. ${fmtGWh(num(r.exportacion_mwh))}`),
   );
 
   const curva = base.curva.filter((f) => f.fecha === fecha);
@@ -512,13 +521,13 @@ function renderDia() {
   const barras = (grupo, id, colorDe) => {
     const filas = detalle.filter((f) => f.grupo === grupo).sort((a, b) => num(a.mwh) - num(b.mwh));
     dibujar(id, [{
-      type: "bar", orientation: "h", y: filas.map((f) => f.nombre), x: filas.map((f) => num(f.mwh)),
+      type: "bar", orientation: "h", y: filas.map((f) => f.nombre), x: filas.map((f) => aGWh(num(f.mwh))),
       marker: { color: filas.map((f) => css(colorDe(f.nombre))) },
-      text: filas.map((f) => fmt(num(f.mwh))), textposition: "outside", cliponaxis: false,
-      textfont: { color: css("--tinta-2") }, hovertemplate: "%{y}: %{x:,.0f} MWh<extra></extra>",
+      text: filas.map((f) => fmtGWh(num(f.mwh))), textposition: "outside", cliponaxis: false,
+      textfont: { color: css("--tinta-2") }, hovertemplate: "%{y}: %{text} GWh<extra></extra>",
     }], layoutBase({ showlegend: false, hovermode: "closest", margin: { l: 140, r: 56, t: 8, b: 32 },
       xaxis: { ...layoutBase().xaxis, showgrid: true, rangemode: "tozero" }, yaxis: { automargin: true, linecolor: css("--eje") } }), {
-      columnas: [{ clave: "nombre", titulo: "Nombre" }, { clave: "mwh", titulo: "MWh", fmt: (v) => fmt(num(v)) }],
+      columnas: [{ clave: "nombre", titulo: "Nombre" }, { clave: "mwh", titulo: "GWh", fmt: (v) => fmtGWhTabla(num(v)) }],
       filas: [...filas].reverse(),
     });
   };
@@ -648,8 +657,9 @@ function renderIntercambio() {
     const mes = MESES_LARGOS[ult.mes - 1];
     nota = `${mes[0].toUpperCase()}${mes.slice(1)} de ${ult.anio}` +
       (parcial(ult) ? `, acumulado hasta el día ${ult.hasta_dia}` : "") +
-      `: importación ${fmt(num(ult.importacion_mwh))} MWh, exportación ${fmt(num(ult.exportacion_mwh))} MWh ` +
-      `(saldo ${neto >= 0 ? "importador" : "exportador"} de ${fmt(Math.abs(neto))} MWh). ` +
+      `: importación ${fmtGWh(num(ult.importacion_mwh))} GWh, exportación ${fmtGWh(num(ult.exportacion_mwh))} GWh ` +
+      (Math.abs(neto) < 5 ? "(saldo prácticamente nulo). "
+        : `(saldo ${neto >= 0 ? "importador" : "exportador"} de ${fmtGWh(Math.abs(neto))} GWh). `) +
       "Serie desde octubre de 2026; las barras claras son meses todavía en curso.";
     const calculados = ops.filter(esCalculado);
     if (calculados.length) {
@@ -659,11 +669,12 @@ function renderIntercambio() {
   document.getElementById("nota-intercambio").textContent = nota;
 
   const serie = (nombre, clave, color) => ({
-    type: "bar", name: nombre, x: ops.map((f) => `${MESES[f.mes - 1]} ${f.anio}`), y: ops.map((f) => num(f[clave])),
+    type: "bar", name: nombre, x: ops.map((f) => `${MESES[f.mes - 1]} ${f.anio}`), y: ops.map((f) => aGWh(num(f[clave]))),
     marker: { color: css(color), opacity: ops.map((f) => (parcial(f) ? 0.55 : 1)), line: { color: css("--superficie"), width: 1.5 } },
-    customdata: ops.map((f) => (parcial(f) ? ` (hasta el día ${f.hasta_dia})` : esCalculado(f) ? " (cierre calculado)" : "")),
-    hovertemplate: `${nombre}: %{y:,.0f} MWh%{customdata}<extra></extra>`,
-    text: ops.length <= 12 ? ops.map((f) => fmt(num(f[clave]))) : undefined,
+    customdata: ops.map((f) => [fmtGWh(num(f[clave])),
+      parcial(f) ? ` (hasta el día ${f.hasta_dia})` : esCalculado(f) ? " (cierre calculado)" : ""]),
+    hovertemplate: `${nombre}: %{customdata[0]} GWh%{customdata[1]}<extra></extra>`,
+    text: ops.length <= 12 ? ops.map((f) => fmtGWh(num(f[clave]))) : undefined,
     textposition: "outside", cliponaxis: false, textfont: { color: css("--tinta-2") },
   });
   dibujar("g-intercambio", ops.length ? [
@@ -673,9 +684,9 @@ function renderIntercambio() {
     columnas: [
       { clave: "anio", titulo: "Año" }, { clave: "mes", titulo: "Mes", fmt: (v) => MESES[v - 1] },
       { clave: "hasta_dia", titulo: "Hasta el día", fmt: (v, f) => (parcial(f) ? v : `${v} (mes completo${esCalculado(f) ? ", calculado" : ""})`) },
-      { clave: "importacion_mwh", titulo: "Importación (MWh)", fmt: (v) => fmt(num(v)) },
-      { clave: "exportacion_mwh", titulo: "Exportación (MWh)", fmt: (v) => fmt(num(v)) },
-      { clave: "_neto", titulo: "Neto (MWh)", fmt: (_, f) => fmt(num(f.importacion_mwh) - num(f.exportacion_mwh)) },
+      { clave: "importacion_mwh", titulo: "Importación (GWh)", fmt: (v) => fmtGWhTabla(num(v)) },
+      { clave: "exportacion_mwh", titulo: "Exportación (GWh)", fmt: (v) => fmtGWhTabla(num(v)) },
+      { clave: "_neto", titulo: "Neto (GWh)", fmt: (_, f) => fmtGWhTabla(num(f.importacion_mwh) - num(f.exportacion_mwh)) },
     ],
     filas: [...ops].reverse(),
   });

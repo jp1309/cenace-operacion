@@ -49,7 +49,7 @@
       <nav class="ruta" id="ruta-diario" aria-label="Nivel de detalle"></nav>
       <div class="tiles" id="tiles-diario"></div>
       <article class="tarjeta">
-        <header><h2><span id="titulo-produccion">Producción diaria por fuente</span> <span class="unidad">MWh</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-produccion">Ver tabla</button></header>
+        <header><h2><span id="titulo-produccion">Producción diaria por fuente</span> <span class="unidad">GWh</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-produccion">Ver tabla</button></header>
         <p class="nota pista" id="pista-produccion"></p>
         <div id="g-produccion" class="grafico"></div>
       </article>
@@ -76,11 +76,11 @@
       </article>
       <div class="dos-columnas">
         <article class="tarjeta">
-          <header><h2>Centrales hidroeléctricas <span class="unidad">MWh</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-hidro">Ver tabla</button></header>
+          <header><h2>Centrales hidroeléctricas <span class="unidad">GWh</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-hidro">Ver tabla</button></header>
           <div id="g-hidro" class="grafico grafico-bajo"></div>
         </article>
         <article class="tarjeta">
-          <header><h2>Térmica y otras <span class="unidad">MWh</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-otras">Ver tabla</button></header>
+          <header><h2>Térmica y otras <span class="unidad">GWh</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-otras">Ver tabla</button></header>
           <div id="g-otras" class="grafico grafico-bajo"></div>
         </article>
       </div>
@@ -110,7 +110,7 @@
         <div id="g-anual" class="grafico grafico-bajo"></div>
       </article>
       <article class="tarjeta">
-        <header><h2>Importación y exportación mensual <span class="unidad">MWh</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-intercambio">Ver tabla</button></header>
+        <header><h2>Importación y exportación mensual <span class="unidad">GWh</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-intercambio">Ver tabla</button></header>
         <p class="nota" id="nota-intercambio"></p>
         <div id="g-intercambio" class="grafico grafico-bajo"></div>
       </article>
@@ -181,6 +181,7 @@
           <li><a href="data/mensual_operativo.csv" download>mensual_operativo.csv</a> — acumulado de cada mes desde octubre de 2026: producción por fuente, importación y exportación (MWh) y demanda máxima; <code>hasta_dia</code> indica hasta qué día va el acumulado.</li>
         </ul>
         <p class="nota">La serie diaria empieza el 25 de octubre de 2026 y el robot agrega un día cada día. La columna <code>capturado_utc</code> indica cuándo se descargó cada día.</p>
+        <p class="nota">Unidades: los archivos diarios (<code>diario_*</code>, <code>tiempo_real_*</code>) y <code>mensual_operativo.csv</code> están en MWh, como los publica CENACE, y la tabla de abajo los muestra igual; las series oficiales mensual y anual vienen en GWh. Los gráficos e indicadores del dashboard muestran toda la energía en GWh (1 GWh = 1.000 MWh) y la potencia en MW.</p>
       </article>
       <article class="tarjeta">
         <header><h2>Resumen diario</h2></header>
