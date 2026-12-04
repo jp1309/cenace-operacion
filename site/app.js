@@ -495,9 +495,10 @@ function renderCapacidad(completa, huecos, pxPorDia) {
   const z = centrales.map((c) => x.map((f) => usoDe(generado(f, c.nombre), c.nombre)));
   const texto = centrales.map((c) => x.map((f) => (generado(f, c.nombre) == null ? ""
     : `${fmtGWh(generado(f, c.nombre))} de ${fmtGWh(maximoDiarioMWh(c.nombre))} GWh posibles`)));
-  // Cinco tramos de 20 % con colores bien distintos (YlGnBu de ColorBrewer, apta para daltonismo): amarillo = poco uso,
-  // azul oscuro = cerca del máximo. Con una escala continua de un solo azul no se distinguían los valores intermedios.
-  const TRAMOS = ["#ffffcc", "#a1dab4", "#41b6c4", "#2c7fb8", "#253494"];
+  // Cinco tramos de 20 % de la escala inferno (amarillo, naranja, rojo, morado, casi negro; apta para daltonismo), definidos
+  // en styles.css: en modo claro más uso = más oscuro y en oscuro al revés, para que el tramo extremo no se pierda en el fondo.
+  // YlGnBu no alcanzaba: sus tramos vecinos quedaban a ΔE 14,7 (mínimo 15); inferno los separa 19–20.
+  const TRAMOS = [1, 2, 3, 4, 5].map((i) => css(`--uso-${i}`));
   const escala = TRAMOS.flatMap((c, i) => [[i / TRAMOS.length, c], [(i + 1) / TRAMOS.length, c]]);
   // El % va escrito en cada celda cuando cabe (rangos cortos); con rangos largos queda en el tooltip.
   const ancho = (document.getElementById("g-capacidad").clientWidth - 240) / Math.max(x.length, 1);

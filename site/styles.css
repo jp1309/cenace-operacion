@@ -23,6 +23,12 @@
   --cat-7: #6250d6;
   --cat-8: #e34948;
   --otras: #b5b3ab;
+  /* Uso de la capacidad, de menos a más (tramos de 20 %): inferno de 0,9 a 0,1. */
+  --uso-1: #f6d746;
+  --uso-2: #f37819;
+  --uso-3: #bc3754;
+  --uso-4: #6a176e;
+  --uso-5: #160b39;
   --sombra: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 @media (prefers-color-scheme: dark) {
@@ -51,6 +57,12 @@
     --cat-7: #9085e9;
     --cat-8: #e66767;
     --otras: #5f5e5a;
+    /* En oscuro se invierte (más uso = más claro): inferno de 0,2 a 1. */
+    --uso-1: #420a68;
+    --uso-2: #932667;
+    --uso-3: #dd513a;
+    --uso-4: #fca50a;
+    --uso-5: #fcffa4;
     --sombra: none;
   }
 }
@@ -79,6 +91,11 @@
   --cat-7: #9085e9;
   --cat-8: #e66767;
   --otras: #5f5e5a;
+  --uso-1: #420a68;
+  --uso-2: #932667;
+  --uso-3: #dd513a;
+  --uso-4: #fca50a;
+  --uso-5: #fcffa4;
   --sombra: none;
 }
 
