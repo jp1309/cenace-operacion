@@ -2,7 +2,7 @@
 "use strict";
 
 const estado = {
-  resumen: [], curva: [], detalle: [], mensual: [], anual: [], operativo: [], hidro: [], huecos: [], meta: null,
+  resumen: [], curva: [], detalle: [], mensual: [], anual: [], operativo: [], hidro: [], huecos: [], capacidad: [], meta: null,
   tr: { resumen: [], curva: [], detalle: [] }, // capturas de tiempo real
   rango: { desde: null, hasta: null }, dia: null, periodo: { desde: null, hasta: null },
   drill: { fuente: "", central: "" },
@@ -28,6 +28,15 @@ const DESGLOSE = {
 };
 // En el detalle de CENACE, "Renovable" es la producción no convencional; lo demás del grupo térmico es térmica.
 const fuenteDe = (d) => (d.grupo === "hidraulica" ? "hidraulica" : /renovable/i.test(d.nombre) ? "no_convencional" : "termica");
+
+// Capacidad instalada de cada central (MW, según CELEC EP; data/capacidad_centrales.csv), por su nombre en el
+// detalle de CENACE. Lo máximo que puede generar en un día es esa capacidad funcionando las 24 horas.
+// "Otras Hidro", "Térmica", "Gas Natural" y "Renovable" son grupos sin una capacidad fija: no tienen máximo.
+const capacidadMW = (nombre) => num(estado.capacidad.find((c) => c.nombre === nombre)?.capacidad_instalada_mw) || null;
+const maximoDiarioMWh = (nombre) => (capacidadMW(nombre) ? capacidadMW(nombre) * 24 : null);
+const usoDe = (mwh, nombre) => (mwh == null || !maximoDiarioMWh(nombre) ? null : (100 * mwh) / maximoDiarioMWh(nombre));
+const modoOscuro = () => (document.documentElement.dataset.theme
+  ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
 
 // ---------------------------------------------------------------- utilidades
 
@@ -358,6 +367,8 @@ function renderDiario() {
     tiles = [
       tile(central ? `Producción ${central}` : nombreFuente, fmtGWh(energia), "GWh", textoDias),
       tile("Promedio diario", fmtGWh(promedio), "GWh", `≈ ${fmt(promedio / 24)} MW en promedio`),
+      ...(central && maximoDiarioMWh(central) ? [tile("Uso de la capacidad", pct(energia, maximoDiarioMWh(central) * filas.length), "",
+        `${fmtGWh(energia)} de ${fmtGWh(maximoDiarioMWh(central) * filas.length)} GWh posibles (${fmt(capacidadMW(central))} MW × 24 h × ${nDias})`)] : []),
       central
         ? tile(`Participación en ${nombreFuente.toLowerCase()}`, pct(energia, totalFuente), "", `de ${fmtGWh(totalFuente)} GWh`)
         : tile("Participación en la producción", pct(energia, total), "", `de ${fmtGWh(total)} GWh`),
@@ -396,19 +407,32 @@ function renderDiario() {
   const trazas = series.map((s) => {
     const mwh = completa.map((f) => (f._vacio ? null : s.valores.get(f.fecha) ?? null));
     return {
-      type: "bar", name: s.nombre, x, y: mwh.map(aGWh), customdata: mwh.map(fmtGWh),
+      type: "bar", name: s.nombre, x, y: mwh.map(aGWh),
+      customdata: mwh.map((v) => `${fmtGWh(v)} GWh${usoDe(v, s.nombre) == null ? "" : ` (${fmt(usoDe(v, s.nombre))} % de su capacidad)`}`),
       marker: { color: css(s.color), line: { color: css("--superficie"), width: separador } },
-      hovertemplate: `${s.nombre}: %{customdata} GWh<extra></extra>`,
+      hovertemplate: `${s.nombre}: %{customdata}<extra></extra>`,
     };
   });
+  // Con una central elegida, una línea marca lo máximo que podía generar cada día (capacidad × 24 h).
+  const bandas = bandasHuecos(huecos, pxPorDia);
+  const tope = central ? maximoDiarioMWh(central) : null;
+  if (tope) {
+    bandas.shapes.push({ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y", y0: aGWh(tope), y1: aGWh(tope),
+      line: { color: css("--tinta-2"), width: 1.5, dash: "dash" } });
+    bandas.annotations.push({ xref: "paper", x: 1, xanchor: "right", yref: "y", y: aGWh(tope), yanchor: "bottom", showarrow: false,
+      text: `Máximo posible: ${fmtGWh(tope)} GWh al día (${fmt(capacidadMW(central))} MW × 24 h)`, font: { color: css("--tinta-2"), size: 11 } });
+  }
   dibujar("g-produccion", trazas, layoutBase({
     barmode: "stack", showlegend: series.length > 1, xaxis: { ...layoutBase().xaxis, ...ejeDias(completa.length) },
-    ...bandasHuecos(huecos, pxPorDia),
+    ...(tope ? { yaxis: { ...layoutBase().yaxis,
+      range: [0, 1.08 * Math.max(aGWh(tope), ...trazas.flatMap((t) => t.y.filter((v) => v != null)))] } } : {}),
+    ...bandas,
   }), {
     columnas: [
       { clave: "fecha", titulo: "Fecha" },
       ...series.map((s, i) => ({ clave: `s${i}`, titulo: `${s.nombre} (GWh)`, fmt: fmtGWhTabla })),
       ...(series.length > 1 ? [{ clave: "total", titulo: "Total (GWh)", fmt: fmtGWhTabla }] : []),
+      ...(tope ? [{ clave: "s0", titulo: "Uso de la capacidad (%)", fmt: (v) => fmt(usoDe(v, central), 1) }] : []),
     ],
     filas: [...filas].reverse().map((f) => {
       const fila = { fecha: f.fecha };
@@ -446,12 +470,55 @@ function renderDiario() {
     filas: [...filas].reverse(),
   });
 
+  renderCapacidad(completa, huecos, pxPorDia);
+
   const diasVacios = completa.filter((f) => f._vacio).length;
   const primero = estado.resumen[0]?.fecha;
   document.getElementById("nota-cobertura").textContent = [
     primero ? `La serie diaria empieza el ${fechaLarga(primero)} y suma un día nuevo cada día.` : "",
     diasVacios ? `El rango tiene ${dias(diasVacios)} sin datos.` : "",
   ].join(" ").trim();
+}
+
+// Uso de la capacidad de cada central por día: lo que generó ÷ lo máximo que podía generar (capacidad × 24 h).
+function renderCapacidad(completa, huecos, pxPorDia) {
+  // Plotly dibuja la primera fila abajo: de menor a mayor capacidad para que Coca Codo quede arriba.
+  const centrales = [...estado.capacidad].sort((a, b) => num(a.capacidad_instalada_mw) - num(b.capacidad_instalada_mw));
+  const x = completa.map((f) => f.fecha);
+  const enRango = new Set(completa.filter((f) => !f._vacio).map((f) => f.fecha));
+  const conDetalle = new Set(), mwh = new Map();
+  for (const d of estado.detalle) {
+    if (!enRango.has(d.fecha)) continue;
+    conDetalle.add(d.fecha);
+    mwh.set(`${d.fecha}|${d.nombre}`, (mwh.get(`${d.fecha}|${d.nombre}`) || 0) + num(d.mwh));
+  }
+  // CENACE omite la central que no generó ese día: cuenta como 0. Sin detalle del día, la celda queda vacía.
+  const generado = (fecha, nombre) => (conDetalle.has(fecha) ? mwh.get(`${fecha}|${nombre}`) || 0 : null);
+  const z = centrales.map((c) => x.map((f) => usoDe(generado(f, c.nombre), c.nombre)));
+  const texto = centrales.map((c) => x.map((f) => (generado(f, c.nombre) == null ? ""
+    : `${fmtGWh(generado(f, c.nombre))} de ${fmtGWh(maximoDiarioMWh(c.nombre))} GWh posibles`)));
+  // Escala secuencial de un solo tono: claro = poco uso en el tema claro; en el oscuro, el poco uso se acerca al fondo.
+  const escala = modoOscuro()
+    ? [[0, "#0e3d7e"], [0.5, "#257de0"], [1, "#cce3fd"]]
+    : [[0, "#cce3fd"], [0.5, "#338ced"], [1, "#0e3d7e"]];
+  dibujar("g-capacidad", [{
+    type: "heatmap", x, y: centrales.map((c) => `${c.nombre} · ${fmt(num(c.capacidad_instalada_mw))} MW`), z, customdata: texto,
+    zmin: 0, zmax: 100, colorscale: escala, xgap: pxPorDia >= 8 ? 2 : 0, ygap: 2, hoverongaps: false,
+    colorbar: { tickvals: [0, 25, 50, 75, 100], ticktext: ["0 %", "25 %", "50 %", "75 %", "100 %"], thickness: 10, outlinewidth: 0, len: 1, x: 1.01, xpad: 4 },
+    hovertemplate: "%{y}<br>%{x|%a %d %b %Y}: %{z:.0f} % de su capacidad<br>%{customdata}<extra></extra>",
+  }], layoutBase({
+    hovermode: "closest", margin: { l: 56, r: 12, t: 8, b: 40 },
+    xaxis: { ...layoutBase().xaxis, ...ejeDias(completa.length) },
+    yaxis: { automargin: true, showgrid: false, zeroline: false, ticks: "", linecolor: css("--eje") },
+    ...bandasHuecos(huecos, pxPorDia),
+  }), {
+    columnas: [
+      { clave: "fecha", titulo: "Fecha" },
+      ...[...centrales].reverse().map((c) => ({ clave: c.nombre, titulo: `${c.nombre} (%)`, fmt: (v) => fmt(v, 0) })),
+    ],
+    filas: x.filter((f) => conDetalle.has(f)).reverse()
+      .map((f) => Object.fromEntries([["fecha", f], ...centrales.map((c) => [c.nombre, usoDe(generado(f, c.nombre), c.nombre)])])),
+  });
 }
 
 // ---------------------------------------------------------------- vista: consulta por día
@@ -524,7 +591,8 @@ function renderDia() {
       type: "bar", orientation: "h", y: filas.map((f) => f.nombre), x: filas.map((f) => aGWh(num(f.mwh))),
       marker: { color: filas.map((f) => css(colorDe(f.nombre))) },
       text: filas.map((f) => fmtGWh(num(f.mwh))), textposition: "outside", cliponaxis: false,
-      textfont: { color: css("--tinta-2") }, hovertemplate: "%{y}: %{text} GWh<extra></extra>",
+      customdata: filas.map((f) => (usoDe(num(f.mwh), f.nombre) == null ? "" : ` (${fmt(usoDe(num(f.mwh), f.nombre))} % de su capacidad)`)),
+      textfont: { color: css("--tinta-2") }, hovertemplate: "%{y}: %{text} GWh%{customdata}<extra></extra>",
     }], layoutBase({ showlegend: false, hovermode: "closest", margin: { l: 140, r: 56, t: 8, b: 32 },
       xaxis: { ...layoutBase().xaxis, showgrid: true, rangemode: "tozero" }, yaxis: { automargin: true, linecolor: css("--eje") } }), {
       columnas: [{ clave: "nombre", titulo: "Nombre" }, { clave: "mwh", titulo: "GWh", fmt: (v) => fmtGWhTabla(num(v)) }],
@@ -1199,12 +1267,12 @@ async function cargar() {
   } catch { /* sin almacenamiento */ }
 
   const texto = (ruta) => fetch(ruta, { cache: "no-cache" }).then((r) => (r.ok ? r.text() : ""));
-  const [resumen, curva, detalle, mensual, anual, operativo, hidro, huecos, trResumen, trCurva, trDetalle, meta] = await Promise.all([
+  const [resumen, curva, detalle, mensual, anual, operativo, hidro, huecos, trResumen, trCurva, trDetalle, capacidad, meta] = await Promise.all([
     texto("data/diario_resumen.csv"), texto("data/diario_curva.csv"), texto("data/diario_detalle.csv"),
     texto("data/mensual_tecnologia.csv"), texto("data/anual_produccion.csv"), texto("data/mensual_operativo.csv"),
     texto("data/hidrologia.csv"), texto("data/diario_huecos.csv"),
     texto("data/tiempo_real_resumen.csv"), texto("data/tiempo_real_curva.csv"), texto("data/tiempo_real_detalle.csv"),
-    texto("data/meta.json"),
+    texto("data/capacidad_centrales.csv"), texto("data/meta.json"),
   ]);
   Object.assign(estado, {
     resumen: resumen ? parseCSV(resumen).sort((a, b) => a.fecha.localeCompare(b.fecha)) : [],
@@ -1213,6 +1281,7 @@ async function cargar() {
     operativo: operativo ? parseCSV(operativo) : [],
     hidro: hidro ? parseCSV(hidro).sort((a, b) => a.fecha.localeCompare(b.fecha)) : [],
     huecos: huecos ? parseCSV(huecos) : [],
+    capacidad: capacidad ? parseCSV(capacidad) : [],
     tr: {
       resumen: trResumen ? parseCSV(trResumen) : [], curva: trCurva ? parseCSV(trCurva) : [], detalle: trDetalle ? parseCSV(trDetalle) : [],
     },

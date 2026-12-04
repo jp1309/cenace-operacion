@@ -7,7 +7,7 @@
   <meta name="description" content="Base diaria de producción y demanda eléctrica del Ecuador construida con la Información Operativa publicada por CENACE.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9 1 3 9h4l-1 6 6-8H8z' fill='%232a78d6'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.35.2/plotly-basic.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/plotly.js-cartesian-dist-min@2.35.2/plotly-cartesian.min.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -52,6 +52,11 @@
         <header><h2><span id="titulo-produccion">Producción diaria por fuente</span> <span class="unidad">GWh</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-produccion">Ver tabla</button></header>
         <p class="nota pista" id="pista-produccion"></p>
         <div id="g-produccion" class="grafico"></div>
+      </article>
+      <article class="tarjeta">
+        <header><h2>Uso de la capacidad por central <span class="unidad">% de lo máximo que pudo generar cada día</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-capacidad">Ver tabla</button></header>
+        <div id="g-capacidad" class="grafico"></div>
+        <p class="nota">Cada celda es lo que generó la central ese día dividido por lo máximo que podía generar: su capacidad instalada funcionando las 24 horas (Coca Codo: 1.500 MW × 24 h = 36 GWh). El 100 % no es la meta: en Coca Codo, Agoyán y San Francisco el límite lo pone el caudal del río; en el complejo Paute (Mazar, Paute-Molino y Sopladora) depende de cuánta agua de Mazar se decide usar; y los mantenimientos sacan unidades de servicio. Capacidad instalada según CELEC EP, consultada el 4 de diciembre de 2026 (<a href="data/capacidad_centrales.csv" download>capacidad_centrales.csv</a>). Quedan fuera Otras Hidro, Térmica, Gas Natural y Renovable porque son grupos sin una capacidad fija. Al elegir una central en el filtro, su gráfico muestra la línea de su máximo diario.</p>
       </article>
       <article class="tarjeta">
         <header><h2>Demanda máxima diaria <span class="unidad">MW</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-demanda">Ver tabla</button></header>
@@ -177,6 +182,7 @@
           <li><a href="data/anual_produccion.csv" download>anual_produccion.csv</a> — producción anual oficial (GWh).</li>
           <li><a href="data/diario_huecos.csv" download>diario_huecos.csv</a> — días que CENACE no publicó en su pestaña diaria: la suma de esos días, calculada con la diferencia de su acumulado anual (no se puede separar por día ni por central). Si una página de CENACE trae el acumulado incompleto, dos saltos quedan en una sola fila y la columna <code>metodo</code> dice «días no seguidos»: la fila del 19 al 21 de noviembre de 2026 suma solo el 19 y el 21, porque el 20 sí está publicado.</li>
           <li><a href="data/tiempo_real_resumen.csv" download>tiempo_real_resumen.csv</a>, <a href="data/tiempo_real_curva.csv" download>tiempo_real_curva.csv</a> y <a href="data/tiempo_real_detalle.csv" download>tiempo_real_detalle.csv</a> — última captura de la pestaña de tiempo real de cada día. Son datos preliminares y parciales: <code>hasta_hora</code> indica hasta dónde llega la captura.</li>
+          <li><a href="data/capacidad_centrales.csv" download>capacidad_centrales.csv</a> — capacidad instalada (MW) de las 8 centrales hidroeléctricas con nombre propio en el detalle de CENACE, según CELEC EP, con la página de donde se tomó cada cifra.</li>
           <li><a href="data/hidrologia.csv" download>hidrologia.csv</a> — cota (msnm) y caudal de entrada (m³/s) del embalse de Mazar y caudal de la cuenca del Paute desde 2020, y caudal del río Coca desde 2024, tomados de CELEC.</li>
           <li><a href="data/mensual_operativo.csv" download>mensual_operativo.csv</a> — acumulado de cada mes desde octubre de 2026: producción por fuente, importación y exportación (MWh) y demanda máxima; <code>hasta_dia</code> indica hasta qué día va el acumulado.</li>
         </ul>
