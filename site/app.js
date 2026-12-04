@@ -496,7 +496,7 @@ function renderCapacidad(completa, huecos, pxPorDia) {
   const texto = centrales.map((c) => x.map((f) => (generado(f, c.nombre) == null ? ""
     : `${fmtGWh(generado(f, c.nombre))} de ${fmtGWh(maximoDiarioMWh(c.nombre))} GWh posibles`)));
   // Cinco tramos de 20 % de la escala inferno (amarillo, naranja, rojo, morado, casi negro; apta para daltonismo), definidos
-  // en styles.css: en modo claro más uso = más oscuro y en oscuro al revés, para que el tramo extremo no se pierda en el fondo.
+  // en styles.css: más uso = más oscuro.
   // YlGnBu no alcanzaba: sus tramos vecinos quedaban a ΔE 14,7 (mínimo 15); inferno los separa 19–20.
   const TRAMOS = [1, 2, 3, 4, 5].map((i) => css(`--uso-${i}`));
   const escala = TRAMOS.flatMap((c, i) => [[i / TRAMOS.length, c], [(i + 1) / TRAMOS.length, c]]);
@@ -1237,14 +1237,6 @@ function iniciarControles() {
     render();
   }));
 
-  document.getElementById("tema").addEventListener("click", () => {
-    const raiz = document.documentElement;
-    const oscuro = raiz.dataset.theme ? raiz.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-    raiz.dataset.theme = oscuro ? "light" : "dark";
-    try { localStorage.setItem("tema", raiz.dataset.theme); } catch { /* sin almacenamiento */ }
-    render();
-  });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 }
 
 // ---------------------------------------------------------------- arranque
@@ -1264,10 +1256,6 @@ async function mostrarUltimaRevision(usuario, repo) {
 
 async function cargar() {
   registrarLocale();
-  try {
-    const t = localStorage.getItem("tema");
-    if (t) document.documentElement.dataset.theme = t;
-  } catch { /* sin almacenamiento */ }
 
   const texto = (ruta) => fetch(ruta, { cache: "no-cache" }).then((r) => (r.ok ? r.text() : ""));
   const [resumen, curva, detalle, mensual, anual, operativo, hidro, huecos, trResumen, trCurva, trDetalle, capacidad, meta] = await Promise.all([
