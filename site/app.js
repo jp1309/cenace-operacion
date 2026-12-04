@@ -34,6 +34,8 @@ const fuenteDe = (d) => (d.grupo === "hidraulica" ? "hidraulica" : /renovable/i.
 // "Otras Hidro", "Térmica", "Gas Natural" y "Renovable" son grupos sin una capacidad fija: no tienen máximo.
 const capacidadMW = (nombre) => num(estado.capacidad.find((c) => c.nombre === nombre)?.capacidad_instalada_mw) || null;
 const maximoDiarioMWh = (nombre) => (capacidadMW(nombre) ? capacidadMW(nombre) * 24 : null);
+// Demanda media del día en MW: la energía demandada (producción − exportación) repartida en 24 h.
+const demandaMedia = (f) => (num(f.produccion_total_mwh) == null ? null : (num(f.produccion_total_mwh) - (num(f.exportacion_mwh) || 0)) / 24);
 const usoDe = (mwh, nombre) => (mwh == null || !maximoDiarioMWh(nombre) ? null : (100 * mwh) / maximoDiarioMWh(nombre));
 
 // ---------------------------------------------------------------- utilidades
@@ -448,24 +450,42 @@ function renderDiario() {
     });
   }
 
-  dibujar("g-demanda", [{
-    type: "scatter", mode: "lines+markers", name: "Demanda máxima", x,
-    y: completa.map((f) => (f._vacio ? null : num(f.demanda_max_mw))),
-    customdata: completa.map((f) => f.hora_demanda_max || ""),
-    line: { color: css("--tinta"), width: 2 }, marker: { size: 8, color: css("--tinta"), line: { color: css("--superficie"), width: 2 } },
-    connectgaps: false, hovertemplate: "Demanda máxima: %{y:,.0f} MW a las %{customdata}<extra></extra>",
-  }], layoutBase({
-    showlegend: false, yaxis: { ...layoutBase().yaxis, rangemode: "normal" }, xaxis: { ...layoutBase().xaxis, ...ejeDias(completa.length) },
-    ...bandasHuecos(huecos, pxPorDia),
+  // Máxima y mínima: valores de la curva de CENACE (cada 30 min). Media: la energía demandada del día
+  // (producción − exportación) ÷ 24 h. Pico en naranja, media en tinta y valle en azul; nombre al final de cada línea.
+  const demanda = [
+    { nombre: "Máxima", color: css("--cat-2"), y: (f) => num(f.demanda_max_mw),
+      extra: (f) => (f.hora_demanda_max ? ` a las ${f.hora_demanda_max}` : "") },
+    { nombre: "Media", color: css("--tinta"), y: demandaMedia,
+      extra: (f) => (num(f.demanda_max_mw) ? ` (${fmt((100 * demandaMedia(f)) / num(f.demanda_max_mw))} % de la máxima)` : "") },
+    { nombre: "Mínima", color: css("--cat-1"), y: (f) => num(f.demanda_min_mw),
+      extra: (f) => (f.hora_demanda_min ? ` a las ${f.hora_demanda_min}` : "") },
+  ];
+  const ultimo = [...completa].reverse().find((f) => !f._vacio);
+  dibujar("g-demanda", demanda.map((s) => ({
+    type: "scatter", mode: "lines+markers", name: s.nombre, x,
+    y: completa.map((f) => (f._vacio ? null : s.y(f))),
+    customdata: completa.map((f) => (f._vacio ? "" : s.extra(f))),
+    line: { color: s.color, width: 2 }, marker: { size: 8, color: s.color, line: { color: css("--superficie"), width: 2 } },
+    connectgaps: false, hovertemplate: `${s.nombre}: %{y:,.0f} MW%{customdata}<extra></extra>`,
+  })), layoutBase({
+    showlegend: true, margin: { ...layoutBase().margin, r: 64 },
+    yaxis: { ...layoutBase().yaxis, rangemode: "normal" }, xaxis: { ...layoutBase().xaxis, ...ejeDias(completa.length) },
+    ...(() => {
+      const b = bandasHuecos(huecos, pxPorDia);
+      if (ultimo) b.annotations.push(...demanda.map((s) => ({ xref: "x", x: ultimo.fecha, yref: "y", y: s.y(ultimo),
+        xanchor: "left", xshift: 8, showarrow: false, text: s.nombre, font: { color: css("--tinta-2"), size: 11 } })));
+      return b;
+    })(),
   }), {
     columnas: [
       { clave: "fecha", titulo: "Fecha" },
-      { clave: "demanda_max_mw", titulo: "Demanda máx. (MW)", fmt: (v) => fmt(num(v)) },
+      { clave: "demanda_max_mw", titulo: "Máxima (MW)", fmt: (v) => fmt(num(v)) },
       { clave: "hora_demanda_max", titulo: "Hora" },
-      { clave: "demanda_min_mw", titulo: "Demanda mín. (MW)", fmt: (v) => fmt(num(v)) },
+      { clave: "media", titulo: "Media (MW)", fmt: (v) => fmt(v) },
+      { clave: "demanda_min_mw", titulo: "Mínima (MW)", fmt: (v) => fmt(num(v)) },
       { clave: "hora_demanda_min", titulo: "Hora" },
     ],
-    filas: [...filas].reverse(),
+    filas: [...filas].reverse().map((f) => ({ ...f, media: demandaMedia(f) })),
   });
 
   renderCapacidad(completa, huecos, pxPorDia);

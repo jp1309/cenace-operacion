@@ -58,8 +58,9 @@
         <p class="nota">Cada celda es lo que generó la central ese día dividido por lo máximo que podía generar: su capacidad instalada funcionando las 24 horas (Coca Codo: 1.500 MW × 24 h = 36 GWh). El 100 % no es la meta: en Coca Codo, Agoyán y San Francisco el límite lo pone el caudal del río; en el complejo Paute (Mazar, Paute-Molino y Sopladora) depende de cuánta agua de Mazar se decide usar; y los mantenimientos sacan unidades de servicio. Capacidad instalada según CELEC EP, consultada el 4 de diciembre de 2026 (<a href="data/capacidad_centrales.csv" download>capacidad_centrales.csv</a>). Quedan fuera Otras Hidro, Térmica, Gas Natural y Renovable porque son grupos sin una capacidad fija. Al elegir una central en el filtro, su gráfico muestra la línea de su máximo diario.</p>
       </article>
       <article class="tarjeta">
-        <header><h2>Demanda máxima diaria <span class="unidad">MW</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-demanda">Ver tabla</button></header>
-        <div id="g-demanda" class="grafico grafico-bajo"></div>
+        <header><h2>Demanda diaria: máxima, media y mínima <span class="unidad">MW</span></h2><button class="boton-fantasma ver-tabla" data-grafico="g-demanda">Ver tabla</button></header>
+        <div id="g-demanda" class="grafico"></div>
+        <p class="nota">La máxima y la mínima son los valores más alto y más bajo de la curva de CENACE (cada 30 minutos); la máxima dice si las centrales alcanzan a cubrir la hora pico. La media es la energía que demandó el país ese día (producción menos exportación) dividida para 24 horas: muestra cuánta energía hubo que producir.</p>
       </article>
       <p class="nota" id="nota-cobertura"></p>
     </section>
