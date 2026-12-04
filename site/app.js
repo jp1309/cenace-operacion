@@ -35,8 +35,6 @@ const fuenteDe = (d) => (d.grupo === "hidraulica" ? "hidraulica" : /renovable/i.
 const capacidadMW = (nombre) => num(estado.capacidad.find((c) => c.nombre === nombre)?.capacidad_instalada_mw) || null;
 const maximoDiarioMWh = (nombre) => (capacidadMW(nombre) ? capacidadMW(nombre) * 24 : null);
 const usoDe = (mwh, nombre) => (mwh == null || !maximoDiarioMWh(nombre) ? null : (100 * mwh) / maximoDiarioMWh(nombre));
-const modoOscuro = () => (document.documentElement.dataset.theme
-  ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
 
 // ---------------------------------------------------------------- utilidades
 
@@ -497,14 +495,18 @@ function renderCapacidad(completa, huecos, pxPorDia) {
   const z = centrales.map((c) => x.map((f) => usoDe(generado(f, c.nombre), c.nombre)));
   const texto = centrales.map((c) => x.map((f) => (generado(f, c.nombre) == null ? ""
     : `${fmtGWh(generado(f, c.nombre))} de ${fmtGWh(maximoDiarioMWh(c.nombre))} GWh posibles`)));
-  // Escala secuencial de un solo tono: claro = poco uso en el tema claro; en el oscuro, el poco uso se acerca al fondo.
-  const escala = modoOscuro()
-    ? [[0, "#0e3d7e"], [0.5, "#257de0"], [1, "#cce3fd"]]
-    : [[0, "#cce3fd"], [0.5, "#338ced"], [1, "#0e3d7e"]];
+  // Cinco tramos de 20 % con colores bien distintos (YlGnBu de ColorBrewer, apta para daltonismo): amarillo = poco uso,
+  // azul oscuro = cerca del máximo. Con una escala continua de un solo azul no se distinguían los valores intermedios.
+  const TRAMOS = ["#ffffcc", "#a1dab4", "#41b6c4", "#2c7fb8", "#253494"];
+  const escala = TRAMOS.flatMap((c, i) => [[i / TRAMOS.length, c], [(i + 1) / TRAMOS.length, c]]);
+  // El % va escrito en cada celda cuando cabe (rangos cortos); con rangos largos queda en el tooltip.
+  const ancho = (document.getElementById("g-capacidad").clientWidth - 240) / Math.max(x.length, 1);
   dibujar("g-capacidad", [{
     type: "heatmap", x, y: centrales.map((c) => `${c.nombre} · ${fmt(num(c.capacidad_instalada_mw))} MW`), z, customdata: texto,
     zmin: 0, zmax: 100, colorscale: escala, xgap: pxPorDia >= 8 ? 2 : 0, ygap: 2, hoverongaps: false,
-    colorbar: { tickvals: [0, 25, 50, 75, 100], ticktext: ["0 %", "25 %", "50 %", "75 %", "100 %"], thickness: 10, outlinewidth: 0, len: 1, x: 1.01, xpad: 4 },
+    ...(ancho >= 22 ? { texttemplate: "%{z:.0f}", textfont: { size: 10 } } : {}),
+    colorbar: { tickvals: [0, 20, 40, 60, 80, 100], ticktext: ["0 %", "20 %", "40 %", "60 %", "80 %", "100 %"],
+      thickness: 12, outlinewidth: 0, len: 1, x: 1.01, xpad: 4 },
     hovertemplate: "%{y}<br>%{x|%a %d %b %Y}: %{z:.0f} % de su capacidad<br>%{customdata}<extra></extra>",
   }], layoutBase({
     hovermode: "closest", margin: { l: 56, r: 12, t: 8, b: 40 },
