@@ -1,10 +1,10 @@
 {
-  "actualizado_utc": "2026-12-08T04:59:21Z",
+  "actualizado_utc": "2026-12-08T18:12:50Z",
   "fuente": "https://www.cenace.gob.ec/info-operativa/InformacionOperativa.htm",
   "diario": {
-    "dias": 30,
+    "dias": 31,
     "desde": "2026-10-25",
-    "hasta": "2026-12-03"
+    "hasta": "2026-12-06"
   },
   "mensual": {
     "meses": 201,
